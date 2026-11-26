@@ -2,12 +2,167 @@
     const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const supportsCustomCursor = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
     const scrollProgress = document.querySelector('.scroll-progress > span');
+    const heroVisualForScroll = document.querySelector('.hero-visual');
+    const themePicker = document.querySelector('[data-theme-picker]');
+    const themeTrigger = document.querySelector('[data-theme-trigger]');
+    const themeIcon = document.querySelector('[data-theme-icon]');
+    const themeChoices = [...document.querySelectorAll('[data-theme-choice]')];
+    const themeColorMeta = document.querySelector('meta[name="theme-color"]');
+    const systemThemeQuery = window.matchMedia('(prefers-color-scheme: dark)');
+    let themePreference = document.documentElement.dataset.themePreference || 'system';
+
+    const applyTheme = preference => {
+        themePreference = preference;
+        const isDark = preference === 'dark' || (preference === 'system' && systemThemeQuery.matches);
+        document.documentElement.dataset.theme = isDark ? 'dark' : 'light';
+        document.documentElement.dataset.themePreference = preference;
+        if (themeColorMeta) {
+            themeColorMeta.content = isDark ? '#0e1410' : '#f7f8f5';
+        }
+        if (themeIcon instanceof HTMLElement) {
+            themeIcon.textContent = preference === 'dark' ? '☾' : preference === 'light' ? '☀' : '◐';
+        }
+        if (themeTrigger instanceof HTMLElement) {
+            const label = preference.charAt(0).toUpperCase() + preference.slice(1);
+            themeTrigger.setAttribute('aria-label', `Color theme: ${label}`);
+        }
+        themeChoices.forEach(button => {
+            button.setAttribute('aria-pressed', String(button.dataset.themeChoice === preference));
+        });
+    };
+
+    applyTheme(themePreference);
+
+    if (systemThemeQuery.addEventListener) {
+        systemThemeQuery.addEventListener('change', () => {
+            if (themePreference === 'system') applyTheme('system');
+        });
+    } else {
+        systemThemeQuery.addListener(() => {
+            if (themePreference === 'system') applyTheme('system');
+        });
+    }
+
+    themeChoices.forEach(button => {
+        button.addEventListener('click', () => {
+            const preference = button.dataset.themeChoice;
+            if (preference !== 'system' && preference !== 'light' && preference !== 'dark') return;
+            try {
+                localStorage.setItem('haadtech-color-theme', preference);
+            } catch (error) {
+                console.error('Unable to save the color theme preference.', error);
+            }
+            applyTheme(preference);
+            if (themePicker instanceof HTMLDetailsElement) {
+                themePicker.open = false;
+            }
+            if (themeTrigger instanceof HTMLElement) themeTrigger.focus();
+        });
+    });
+
+    if (themePicker instanceof HTMLDetailsElement) {
+        themePicker.addEventListener('keydown', event => {
+            if (event.key !== 'Escape') return;
+            themePicker.open = false;
+            if (themeTrigger instanceof HTMLElement) themeTrigger.focus();
+        });
+        document.addEventListener('click', event => {
+            if (event.target instanceof Node && !themePicker.contains(event.target)) {
+                themePicker.open = false;
+            }
+        });
+    }
+
+    const rotatingCopy = document.querySelector('[data-rotating-copy]');
+    if (rotatingCopy instanceof HTMLElement && !prefersReducedMotion) {
+        const phrases = ['One clear picture.', 'One steady rhythm.', 'One connected flow.'];
+        let phraseIndex = 0;
+        let rotationTimer;
+
+        const rotatePhrase = () => {
+            rotatingCopy.classList.add('is-changing');
+            window.setTimeout(() => {
+                phraseIndex = (phraseIndex + 1) % phrases.length;
+                rotatingCopy.textContent = phrases[phraseIndex];
+                rotatingCopy.classList.remove('is-changing');
+            }, 240);
+        };
+
+        const startRotation = () => {
+            rotationTimer = window.setInterval(rotatePhrase, 3200);
+        };
+
+        startRotation();
+        document.addEventListener('visibilitychange', () => {
+            window.clearInterval(rotationTimer);
+            if (!document.hidden) startRotation();
+        });
+    }
+
+    if (!prefersReducedMotion && supportsCustomCursor) {
+        const tiltTargets = document.querySelectorAll(
+            '.feature-card, .tour-shell, .demo-video-card, .demo-video-chapters, .showcase-card, .detail-card, .setup-steps > li'
+        );
+        let activeTiltTarget;
+
+        const resetTilt = target => {
+            target.classList.remove('is-tilting');
+            target.style.removeProperty('--tilt-x');
+            target.style.removeProperty('--tilt-y');
+            target.style.removeProperty('--glare-x');
+            target.style.removeProperty('--glare-y');
+        };
+
+        tiltTargets.forEach(target => target.classList.add('has-3d-tilt'));
+
+        document.addEventListener('pointermove', event => {
+            if (event.pointerType !== 'mouse') return;
+            const target = event.target instanceof Element
+                ? event.target.closest('.has-3d-tilt')
+                : null;
+
+            if (activeTiltTarget !== target) {
+                if (activeTiltTarget) resetTilt(activeTiltTarget);
+                activeTiltTarget = target instanceof HTMLElement ? target : undefined;
+                activeTiltTarget?.classList.add('has-3d-tilt', 'is-tilting');
+            }
+            if (!activeTiltTarget) return;
+
+            const bounds = activeTiltTarget.getBoundingClientRect();
+            const horizontal = Math.max(0, Math.min(1, (event.clientX - bounds.left) / bounds.width)) * 2 - 1;
+            const vertical = Math.max(0, Math.min(1, (event.clientY - bounds.top) / bounds.height)) * 2 - 1;
+            activeTiltTarget.style.setProperty('--tilt-x', `${(-vertical * 5).toFixed(2)}deg`);
+            activeTiltTarget.style.setProperty('--tilt-y', `${(horizontal * 7).toFixed(2)}deg`);
+            activeTiltTarget.style.setProperty('--glare-x', `${((horizontal + 1) * 50).toFixed(1)}%`);
+            activeTiltTarget.style.setProperty('--glare-y', `${((vertical + 1) * 50).toFixed(1)}%`);
+        }, { passive: true });
+
+        document.addEventListener('pointerout', event => {
+            if (!(event.target instanceof Element)) return;
+            const target = event.target.closest('.has-3d-tilt');
+            if (
+                target instanceof HTMLElement &&
+                !target.contains(event.relatedTarget) &&
+                activeTiltTarget === target
+            ) {
+                resetTilt(target);
+                activeTiltTarget = undefined;
+            }
+        });
+
+        document.documentElement.addEventListener('pointerleave', () => {
+            if (!activeTiltTarget) return;
+            resetTilt(activeTiltTarget);
+            activeTiltTarget = undefined;
+        });
+    }
 
     if (!prefersReducedMotion && supportsCustomCursor) {
         const cursor = document.querySelector('.custom-cursor');
         const aura = cursor?.querySelector('.custom-cursor-aura');
+        const label = cursor?.querySelector('.custom-cursor-label');
 
-        if (cursor instanceof HTMLElement && aura instanceof HTMLElement) {
+        if (cursor instanceof HTMLElement && aura instanceof HTMLElement && label instanceof HTMLElement) {
             document.body.classList.add('has-custom-cursor');
             let pointerX = 0;
             let pointerY = 0;
@@ -45,10 +200,16 @@
                 pointerX = event.clientX;
                 pointerY = event.clientY;
                 cursor.classList.add('is-visible');
+                const labeledTarget = target instanceof Element ? target.closest('[data-cursor-label]') : null;
+                const cursorLabel = labeledTarget?.getAttribute('data-cursor-label') ||
+                    (target instanceof Element && target.closest('.image-trigger') ? 'VIEW' : '');
+                label.textContent = cursorLabel;
+                cursor.classList.toggle('has-label', Boolean(cursorLabel));
                 cursor.classList.toggle(
                     'is-interactive',
                     target instanceof Element &&
-                    Boolean(target.closest('a, button, summary, [role="button"], .image-trigger'))
+                    Boolean(target.closest('a, button, summary, [role="button"], .image-trigger')) ||
+                    Boolean(cursorLabel)
                 );
 
                 if (!cursorFrame) {
@@ -70,6 +231,10 @@
                 const scrollableHeight = document.documentElement.scrollHeight - window.innerHeight;
                 const progress = scrollableHeight > 0 ? window.scrollY / scrollableHeight : 0;
                 scrollProgress.style.transform = `scaleX(${Math.min(1, Math.max(0, progress))})`;
+                if (heroVisualForScroll && !prefersReducedMotion) {
+                    const shift = Math.min(window.scrollY, window.innerHeight * .8) * -.065;
+                    heroVisualForScroll.style.setProperty('--scroll-shift', `${shift.toFixed(1)}px`);
+                }
                 progressFrame = 0;
             });
         };
@@ -80,11 +245,11 @@
     }
 
     const heroVisual = document.querySelector('.hero-visual');
-    const browserFrame = heroVisual?.querySelector('.browser-frame');
+    const monitorHousing = heroVisual?.querySelector('.monitor-housing');
 
     if (
         heroVisual &&
-        browserFrame
+        monitorHousing
     ) {
         let pointerFrame = 0;
         let pointerX = 0;
@@ -141,7 +306,7 @@
     }
 
     const revealTargets = document.querySelectorAll(
-        '.section-heading, .feature-card, .tour-shell, .demo-video-card, .demo-video-chapters, .screenshot-card, .privacy-note, .detail-card, .setup-steps > li, .faq-list details, .closing'
+        '.section-heading, .feature-card, .tour-shell, .demo-video-card, .demo-video-chapters, .privacy-note, .detail-card, .setup-steps > li, .faq-list details, .closing'
     );
 
     if (!prefersReducedMotion && 'IntersectionObserver' in window) {
@@ -165,27 +330,51 @@
         const videoFrame = demoVideo.closest('.demo-video-frame');
         const playCover = videoFrame?.querySelector('[data-video-play]');
         const playError = videoFrame?.querySelector('[data-video-error]');
+        const chapters = [...document.querySelectorAll('[data-video-time]')];
+
+        const updateActiveChapter = () => {
+            let activeChapter = chapters[0];
+            chapters.forEach(button => {
+                if (Number(button.dataset.videoTime) <= demoVideo.currentTime) {
+                    activeChapter = button;
+                }
+            });
+            chapters.forEach(button => {
+                if (button === activeChapter) {
+                    button.setAttribute('aria-current', 'time');
+                } else {
+                    button.removeAttribute('aria-current');
+                }
+            });
+        };
 
         if (playCover instanceof HTMLButtonElement && playError instanceof HTMLElement) {
             demoVideo.addEventListener('playing', () => {
+                videoFrame?.classList.add('is-playing');
                 playCover.classList.add('is-dismissed');
                 window.setTimeout(() => {
                     playCover.hidden = true;
                 }, 250);
-            }, { once: true });
+            });
+
+            demoVideo.addEventListener('pause', () => videoFrame?.classList.remove('is-playing'));
 
             playCover.addEventListener('click', () => {
                 playError.hidden = true;
                 demoVideo.play().catch(error => {
                     playError.hidden = false;
                     if (error.name !== 'NotAllowedError') {
-                        console.error('Unable to play the Retail POS demo video.', error);
+                        console.error('Unable to play the Retail POS video.', error);
                     }
                 });
             });
         }
 
-        document.querySelectorAll('[data-video-time]').forEach(button => {
+        demoVideo.addEventListener('timeupdate', updateActiveChapter);
+        demoVideo.addEventListener('seeked', updateActiveChapter);
+        updateActiveChapter();
+
+        chapters.forEach(button => {
             button.addEventListener('click', () => {
                 const seekToChapter = () => {
                     demoVideo.currentTime = Number(button.dataset.videoTime);
@@ -317,6 +506,99 @@
             if (document.hidden) stopPlayback();
         });
         showStep(0);
+    }
+
+    const showcaseTrack = document.querySelector('[data-showcase-track]');
+    if (showcaseTrack instanceof HTMLElement) {
+        const showcaseCards = [...showcaseTrack.querySelectorAll('[data-showcase-card]')];
+        const previousButton = document.querySelector('[data-showcase-prev]');
+        const nextButton = document.querySelector('[data-showcase-next]');
+        const currentCount = document.querySelector('[data-showcase-current]');
+        const progressBar = document.querySelector('[data-showcase-progress]');
+        let activeCardIndex = -1;
+        let showcaseFrame = 0;
+
+        const setActiveCard = index => {
+            if (index === activeCardIndex && showcaseCards[index]?.classList.contains('is-active')) return;
+            activeCardIndex = index;
+            showcaseCards.forEach((card, cardIndex) => {
+                card.classList.toggle('is-active', cardIndex === index);
+                card.classList.toggle('is-before', cardIndex < index);
+                card.classList.toggle('is-after', cardIndex > index);
+            });
+            if (currentCount) {
+                currentCount.textContent = String(index + 1).padStart(2, '0');
+            }
+            if (progressBar) {
+                const progress = showcaseCards.length > 1 ? index / (showcaseCards.length - 1) : 1;
+                progressBar.style.transform = `scaleX(${progress})`;
+            }
+            if (previousButton instanceof HTMLButtonElement) {
+                previousButton.disabled = index === 0;
+            }
+            if (nextButton instanceof HTMLButtonElement) {
+                nextButton.disabled = index === showcaseCards.length - 1;
+            }
+        };
+
+        const updateActiveCard = () => {
+            showcaseFrame = 0;
+            const trackBounds = showcaseTrack.getBoundingClientRect();
+            const trackCenter = trackBounds.left + showcaseTrack.clientWidth / 2;
+            let closestIndex = 0;
+            let closestDistance = Infinity;
+
+            showcaseCards.forEach((card, index) => {
+                const bounds = card.getBoundingClientRect();
+                const distance = Math.abs(bounds.left + bounds.width / 2 - trackCenter);
+                if (distance < closestDistance) {
+                    closestIndex = index;
+                    closestDistance = distance;
+                }
+            });
+
+            setActiveCard(closestIndex);
+        };
+
+        const requestShowcaseUpdate = () => {
+            if (showcaseFrame) return;
+            showcaseFrame = window.requestAnimationFrame(updateActiveCard);
+        };
+
+        const scrollToCard = index => {
+            const card = showcaseCards[index];
+            if (!card) return;
+            const trackBounds = showcaseTrack.getBoundingClientRect();
+            const cardBounds = card.getBoundingClientRect();
+            const left = showcaseTrack.scrollLeft + cardBounds.left - trackBounds.left -
+                (showcaseTrack.clientWidth - cardBounds.width) / 2;
+            showcaseTrack.scrollTo({
+                left,
+                behavior: prefersReducedMotion ? 'auto' : 'smooth'
+            });
+        };
+
+        showcaseTrack.addEventListener('scroll', requestShowcaseUpdate, { passive: true });
+        showcaseTrack.addEventListener('keydown', event => {
+            if (event.target !== showcaseTrack) return;
+            if (event.key === 'ArrowLeft' && activeCardIndex > 0) {
+                event.preventDefault();
+                scrollToCard(activeCardIndex - 1);
+            } else if (event.key === 'ArrowRight' && activeCardIndex < showcaseCards.length - 1) {
+                event.preventDefault();
+                scrollToCard(activeCardIndex + 1);
+            }
+        });
+        window.addEventListener('resize', requestShowcaseUpdate);
+
+        if (previousButton instanceof HTMLButtonElement) {
+            previousButton.addEventListener('click', () => scrollToCard(activeCardIndex - 1));
+        }
+        if (nextButton instanceof HTMLButtonElement) {
+            nextButton.addEventListener('click', () => scrollToCard(activeCardIndex + 1));
+        }
+
+        requestShowcaseUpdate();
     }
 
     const dialog = document.querySelector('.image-dialog');
